@@ -29,6 +29,11 @@ import org.opengroup.osdu.core.common.logging.JaxRsDpsLog;
 import org.opengroup.osdu.core.common.model.http.DpsHeaders;
 import org.opengroup.osdu.core.common.model.entitlements.Groups;
 import org.opengroup.osdu.core.common.model.entitlements.AuthorizationResponse;
+import org.opengroup.osdu.core.common.model.entitlements.GroupInfo;
+import org.opengroup.osdu.core.common.model.http.AppException;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -56,14 +61,14 @@ public class CorePlusAuthorizationServiceTest {
         when(headers.getPartitionIdWithFallbackToAccountId()).thenReturn("part1");
         when(headers.getAuthorization()).thenReturn("auth-token");
 
-        Groups groups = new Groups();
-        groups.setMemberEmail("user@example.com");
+        Groups groups = groupsWith("user@example.com", group("ROLE_X", "ROLE_X@part1.example.com"));
         when(cache.get(anyString())).thenReturn(groups);
 
-        AuthorizationResponse response = service.authorizeAny(headers, "ROLE_X");
+        AuthorizationResponse response = service.authorizeAny(headers, "ROLE_Y", "ROLE_X");
 
         assertNotNull(response);
         assertEquals("user@example.com", response.getUser());
+        assertEquals("ROLE_X", response.getUserAuthorizedGroupName());
         assertSame(groups, response.getGroups());
 
         verify(cache, times(1)).get(anyString());
@@ -116,8 +121,7 @@ public class CorePlusAuthorizationServiceTest {
         when(headers.getPartitionIdWithFallbackToAccountId()).thenReturn("p");
         when(headers.getAuthorization()).thenReturn("a");
 
-        Groups groups = new Groups();
-        groups.setMemberEmail(null);
+        Groups groups = groupsWith(null, group("R", "R@p.example.com"));
         when(cache.get(anyString())).thenReturn(groups);
 
         AuthorizationResponse resp = service.authorizeAny(headers, "R");
@@ -143,8 +147,7 @@ public class CorePlusAuthorizationServiceTest {
         when(headers.getPartitionIdWithFallbackToAccountId()).thenReturn("part1");
         when(headers.getAuthorization()).thenReturn("auth-token");
 
-        Groups groups = new Groups();
-        groups.setMemberEmail("user@example.com");
+        Groups groups = groupsWith("user@example.com", group("ROLE_X", "ROLE_X@tenant-name.example.com"));
         when(cache.get(anyString())).thenReturn(groups);
 
         AuthorizationResponse response = service.authorizeAny("tenant-name", headers, "ROLE_X");
@@ -191,5 +194,43 @@ public class CorePlusAuthorizationServiceTest {
 
         verify(cache, times(1)).get(anyString());
         verify(cache, times(1)).put(anyString(), eq(parentGroups));
+    }
+
+    @Test
+    void whenCachedGroupsLackTheRole_authorizeAny_throwsUnauthorized() {
+        DpsHeaders headers = mock(DpsHeaders.class);
+        when(headers.getPartitionIdWithFallbackToAccountId()).thenReturn("part1");
+        when(headers.getAuthorization()).thenReturn("auth-token");
+
+        when(cache.get(anyString())).thenReturn(groupsWith("user@example.com", group("ROLE_X", "ROLE_X@part1.example.com")));
+
+        AppException e = assertThrows(AppException.class, () -> service.authorizeAny(headers, "ROLE_ADMIN"));
+        assertEquals(401, e.getError().getCode());
+        verify(cache, never()).put(anyString(), any());
+    }
+
+    @Test
+    void whenCachedRoleBelongsToAnotherTenant_authorizeAnyWithTenant_throwsUnauthorized() {
+        DpsHeaders headers = mock(DpsHeaders.class);
+        when(headers.getPartitionIdWithFallbackToAccountId()).thenReturn("part1");
+        when(headers.getAuthorization()).thenReturn("auth-token");
+
+        when(cache.get(anyString())).thenReturn(groupsWith("user@example.com", group("ROLE_X", "ROLE_X@other-tenant.example.com")));
+
+        assertThrows(AppException.class, () -> service.authorizeAny("tenant-name", headers, "ROLE_X"));
+    }
+
+    private static GroupInfo group(String name, String email) {
+        GroupInfo groupInfo = new GroupInfo();
+        groupInfo.setName(name);
+        groupInfo.setEmail(email);
+        return groupInfo;
+    }
+
+    private static Groups groupsWith(String memberEmail, GroupInfo... groupInfos) {
+        Groups groups = new Groups();
+        groups.setMemberEmail(memberEmail);
+        groups.setGroups(new ArrayList<>(List.of(groupInfos)));
+        return groups;
     }
 }
