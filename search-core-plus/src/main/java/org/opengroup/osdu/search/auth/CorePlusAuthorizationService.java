@@ -23,13 +23,17 @@ import org.opengroup.osdu.core.common.cache.ICache;
 import org.opengroup.osdu.core.common.entitlements.AuthorizationServiceImpl;
 import org.opengroup.osdu.core.common.logging.JaxRsDpsLog;
 import org.opengroup.osdu.core.common.model.entitlements.AuthorizationResponse;
+import org.opengroup.osdu.core.common.model.entitlements.GroupInfo;
 import org.opengroup.osdu.core.common.model.entitlements.Groups;
+import org.opengroup.osdu.core.common.model.http.AppException;
 import org.opengroup.osdu.core.common.model.http.DpsHeaders;
-import org.opengroup.osdu.core.common.util.Crc32c;
+import org.opengroup.osdu.search.service.EntitlementsAndCacheServiceImpl;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.context.annotation.Primary;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
+
+import java.util.List;
 
 @Service
 @Primary
@@ -42,28 +46,51 @@ public class CorePlusAuthorizationService extends AuthorizationServiceImpl {
 
   @Override
   public AuthorizationResponse authorizeAny(DpsHeaders dpsHeaders, String... roles) {
-    String cacheKey = getGroupCacheKey(dpsHeaders);
+    String cacheKey = EntitlementsAndCacheServiceImpl.getGroupCacheKey(dpsHeaders);
     Groups groups = getGroupsFromCache(cacheKey);
     if (groups == null) {
       AuthorizationResponse authorizationResponse = super.authorizeAny(dpsHeaders, roles);
       this.cache.put(cacheKey, authorizationResponse.getGroups());
       return authorizationResponse;
     } else {
-      return AuthorizationResponse.builder().user(groups.getMemberEmail()).groups(groups).build();
+      return authorizeFromCache(groups, null, roles);
     }
   }
 
   @Override
   public AuthorizationResponse authorizeAny(String tenantName, DpsHeaders dpsHeaders, String... roles) {
-    String cacheKey = getGroupCacheKey(dpsHeaders);
+    String cacheKey = EntitlementsAndCacheServiceImpl.getGroupCacheKey(dpsHeaders);
     Groups groups = getGroupsFromCache(cacheKey);
     if (groups == null) {
       AuthorizationResponse authorizationResponse = authorizeViaParent(tenantName, dpsHeaders, roles);
       this.cache.put(cacheKey, authorizationResponse.getGroups());
       return authorizationResponse;
     } else {
-      return AuthorizationResponse.builder().user(groups.getMemberEmail()).groups(groups).build();
+      return authorizeFromCache(groups, tenantName, roles);
     }
+  }
+
+  // Cached groups were stored for whatever roles the first request needed, so check this request's roles again.
+  private static AuthorizationResponse authorizeFromCache(Groups groups, @Nullable String tenantName, String... roles) {
+    String authorizedGroupName = null;
+    List<GroupInfo> groupInfos = groups.getGroups() == null ? List.of() : groups.getGroups();
+    for (String role : roles) {
+      boolean member = groupInfos.stream()
+          .filter(group -> tenantName == null || group.getEmail().contains("@" + tenantName))
+          .anyMatch(group -> role.equals(group.getName()));
+      if (member) {
+        authorizedGroupName = role;
+        break;
+      }
+    }
+    if (authorizedGroupName == null) {
+      throw AppException.createUnauthorized("required search service roles are missing for user");
+    }
+    return AuthorizationResponse.builder()
+        .user(groups.getMemberEmail())
+        .userAuthorizedGroupName(authorizedGroupName)
+        .groups(groups)
+        .build();
   }
 
   protected AuthorizationResponse authorizeViaParent(
@@ -85,11 +112,5 @@ public class CorePlusAuthorizationService extends AuthorizationServiceImpl {
       this.jaxRsDpsLog.error(String.format("Error getting key %s from redis: %s", cacheKey, ex.getMessage()), ex);
     }
     return groups;
-  }
-
-  private String getGroupCacheKey(DpsHeaders headers) {
-    String key = String.format("entitlement-groups:%s:%s", headers.getPartitionIdWithFallbackToAccountId(),
-        headers.getAuthorization());
-    return Crc32c.hashToBase64EncodedString(key);
   }
 }

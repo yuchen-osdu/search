@@ -14,8 +14,8 @@
 
 package org.opengroup.osdu.search.util;
 
-import org.elasticsearch.client.Response;
-import org.elasticsearch.client.ResponseException;
+import co.elastic.clients.transport.rest5_client.low_level.Response;
+import co.elastic.clients.transport.rest5_client.low_level.ResponseException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -25,7 +25,6 @@ import org.opengroup.osdu.core.common.logging.JaxRsDpsLog;
 import org.opengroup.osdu.core.common.model.http.AppException;
 
 import java.io.ByteArrayInputStream;
-import java.io.IOException;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -50,7 +49,7 @@ public class ResponseExceptionParserTest {
     void parseException_returnsReasonList_whenValidResponse() throws Exception {
         String json = "{ \"error\": { \"root_cause\": [{ \"reason\": \"index_not_found_exception\" }] } }";
 
-        var entity = mock(org.apache.http.HttpEntity.class);
+        var entity = mock(org.apache.hc.core5.http.HttpEntity.class);
         when(entity.getContent()).thenReturn(new ByteArrayInputStream(json.getBytes()));
 
         Response response = mock(Response.class);
@@ -73,7 +72,7 @@ public class ResponseExceptionParserTest {
     void parseException_logsError_whenInvalidJson() throws Exception {
         String invalidJson = "{ not-valid-json }";
 
-        var entity = mock(org.apache.http.HttpEntity.class);
+        var entity = mock(org.apache.hc.core5.http.HttpEntity.class);
         when(entity.getContent()).thenReturn(new ByteArrayInputStream(invalidJson.getBytes()));
 
         Response response = mock(Response.class);
@@ -88,7 +87,7 @@ public class ResponseExceptionParserTest {
         List<String> result = parser.parseException(cause);
 
         assertTrue(result.isEmpty());
-        verify(log).error(startsWith("Unable to parse response exception content"), any(IOException.class));
+        verify(log).error(startsWith("Unable to parse response exception content"), any(tools.jackson.core.JacksonException.class));
     }
 
     @Test
@@ -114,7 +113,7 @@ public class ResponseExceptionParserTest {
     void parseException_withAppException_delegatesToOriginalException() throws Exception {
         String json = "{ \"error\": { \"root_cause\": [{ \"reason\": \"shard_failure\" }] } }";
 
-        var entity = mock(org.apache.http.HttpEntity.class);
+        var entity = mock(org.apache.hc.core5.http.HttpEntity.class);
         when(entity.getContent()).thenReturn(new ByteArrayInputStream(json.getBytes()));
 
         Response response = mock(Response.class);

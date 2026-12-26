@@ -18,7 +18,6 @@
 
 package org.opengroup.osdu.search.provider.impl;
 
-import static org.opengroup.osdu.core.common.Constants.COLLABORATIONS_FEATURE_NAME;
 import static org.opengroup.osdu.core.common.model.search.RecordMetaAttribute.COLLABORATION_ID;
 import static org.opengroup.osdu.search.config.SearchConfigurationProperties.POLICY_FEATURE_NAME;
 
@@ -29,6 +28,7 @@ import co.elastic.clients.elasticsearch._types.query_dsl.*;
 import co.elastic.clients.elasticsearch.core.SearchRequest;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.search.*;
+import co.elastic.clients.util.NamedValue;
 import com.fasterxml.jackson.core.exc.StreamConstraintsException;
 import com.google.common.base.Strings;
 import jakarta.inject.Inject;
@@ -36,6 +36,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.lang.reflect.Type;
 import java.net.SocketTimeoutException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.function.Function;
 import java.util.function.ToLongFunction;
@@ -111,21 +113,20 @@ abstract class CoreQueryBase {
       }
     }
 
-    if (featureFlag.isFeatureEnabled(COLLABORATIONS_FEATURE_NAME)) {
-      Optional<CollaborationContext> collaborationContext =
-          collaborationContextFactory.create(dpsHeaders.getCollaboration());
-      if (collaborationContext.isPresent()) {
-        TermQuery.Builder termQueryBuilder =
-            QueryBuilders.term()
-                .field(COLLABORATION_ID.getValue())
-                .value(collaborationContext.get().getId())
-                .boost(1.0F);
-        queryBuilder.must(termQueryBuilder.build()._toQuery()).boost(1.0F);
-      } else {
-        ExistsQuery.Builder existsQueryBuilder =
-            QueryBuilders.exists().field(COLLABORATION_ID.getValue()).boost(1.0F);
-        queryBuilder.mustNot(existsQueryBuilder.build()._toQuery()).boost(1.0F);
-      }
+    // Handle x-collaboration header - always enabled by default
+    Optional<CollaborationContext> collaborationContext =
+        collaborationContextFactory.create(dpsHeaders.getCollaboration());
+    if (collaborationContext.isPresent()) {
+      TermQuery.Builder termQueryBuilder =
+          QueryBuilders.term()
+              .field(COLLABORATION_ID.getValue())
+              .value(collaborationContext.get().getId())
+              .boost(1.0F);
+      queryBuilder.must(termQueryBuilder.build()._toQuery()).boost(1.0F);
+    } else {
+      ExistsQuery.Builder existsQueryBuilder =
+          QueryBuilders.exists().field(COLLABORATION_ID.getValue()).boost(1.0F);
+      queryBuilder.mustNot(existsQueryBuilder.build()._toQuery()).boost(1.0F);
     }
 
     if (featureFlag.isFeatureEnabled(POLICY_FEATURE_NAME)) {
@@ -284,13 +285,13 @@ abstract class CoreQueryBase {
 
     // set highlighter
     if (!Objects.isNull(request.getHighlightedFields())) {
-      Map<String, HighlightField> map = new HashMap<>();
+      List<NamedValue<HighlightField>> fields = new ArrayList<>();
       for (String field : request.getHighlightedFields()) {
         HighlightField highlightField =
             HighlightField.of(hf -> hf.fragmentSize(200).numberOfFragments(5));
-        map.put(field, highlightField);
+        fields.add(NamedValue.of(field, highlightField));
       }
-      Highlight highlight = Highlight.of(h -> h.fields(map));
+      Highlight highlight = Highlight.of(h -> h.fields(fields));
       sourceBuilder.highlight(highlight);
     }
 
@@ -452,6 +453,14 @@ abstract class CoreQueryBase {
 
   private boolean userHasFullDataAccess() {
     return userContext.isRootUser();
+  }
+
+  MessageDigest getDigest() {
+    try {
+      return MessageDigest.getInstance("SHA-256");
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   <T> void processBuckets(
