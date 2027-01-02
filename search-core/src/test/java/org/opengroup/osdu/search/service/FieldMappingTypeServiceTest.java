@@ -60,7 +60,7 @@ public class FieldMappingTypeServiceTest {
     when(restClient.indices()).thenReturn(indicesClient);
     when(indicesClient.getFieldMapping(any(GetFieldMappingRequest.class)))
         .thenReturn(mappingsResponse);
-    when(mappingsResponse.result()).thenReturn(Collections.emptyMap());
+    when(mappingsResponse.fieldMappings()).thenReturn(Collections.emptyMap());
 
     fieldMappingTypeService.getSortableTextFields(restClient, "testFieldName", "testIndexPattern");
 

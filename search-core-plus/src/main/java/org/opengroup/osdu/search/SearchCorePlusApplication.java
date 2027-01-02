@@ -17,12 +17,18 @@
 
 package org.opengroup.osdu.search;
 
+import org.opengroup.osdu.core.common.crs.CrsConverterClientFactory;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.ComponentScan;
+import org.springframework.context.annotation.FilterType;
 import org.springframework.context.annotation.PropertySource;
 
-@ComponentScan(basePackages = {"org.opengroup.osdu"})
+@ComponentScan(
+    basePackages = {"org.opengroup.osdu"},
+    excludeFilters = @ComponentScan.Filter(
+        type = FilterType.ASSIGNABLE_TYPE,
+        classes = {CrsConverterClientFactory.class, SearchApplication.class}))
 @SpringBootApplication
 @PropertySource("classpath:swagger.properties")
 public class SearchCorePlusApplication {

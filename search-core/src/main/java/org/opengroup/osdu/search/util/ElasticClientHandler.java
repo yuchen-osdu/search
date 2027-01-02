@@ -20,7 +20,9 @@ package org.opengroup.osdu.search.util;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
-import co.elastic.clients.transport.rest_client.RestClientTransport;
+import co.elastic.clients.transport.rest5_client.Rest5ClientTransport;
+import co.elastic.clients.transport.rest5_client.low_level.Rest5Client;
+import co.elastic.clients.transport.rest5_client.low_level.Rest5ClientBuilder;
 import java.io.Closeable;
 import java.io.IOException;
 import java.security.KeyManagementException;
@@ -35,15 +37,12 @@ import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.http.Header;
-import org.apache.http.HttpHost;
-import org.apache.http.HttpStatus;
-import org.apache.http.conn.ssl.NoopHostnameVerifier;
-import org.apache.http.conn.ssl.TrustSelfSignedStrategy;
-import org.apache.http.message.BasicHeader;
-import org.apache.http.ssl.SSLContextBuilder;
-import org.elasticsearch.client.RestClient;
-import org.elasticsearch.client.RestClientBuilder;
+import org.apache.hc.client5.http.ssl.DefaultClientTlsStrategy;
+import org.apache.hc.client5.http.ssl.NoopHostnameVerifier;
+import org.apache.hc.core5.http.Header;
+import org.apache.hc.core5.http.HttpHost;
+import org.apache.hc.core5.http.message.BasicHeader;
+import org.apache.hc.core5.ssl.SSLContextBuilder;
 import org.opengroup.osdu.core.common.model.http.AppException;
 import org.opengroup.osdu.core.common.model.indexer.IElasticSettingService;
 import org.opengroup.osdu.core.common.model.search.ClusterSettings;
@@ -52,6 +51,7 @@ import org.opengroup.osdu.search.cache.ElasticsearchClientCache;
 import org.opengroup.osdu.search.config.SearchConfigurationProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -125,7 +125,7 @@ public class ElasticClientHandler implements Closeable {
     int port = CLOUD_REST_CLIENT_PORT;
     String protocolScheme = "https";
     String tls = "true";
-    RestClient restClient = null;
+    Rest5Client restClient = null;
 
     try {
       cluster = clusterSettings.getHost();
@@ -142,7 +142,7 @@ public class ElasticClientHandler implements Closeable {
           Base64.getEncoder().encodeToString(clusterSettings.getUserNameAndPassword().getBytes());
       String basicAuthenticationHeaderVal = String.format("Basic %s", basicEncoded);
 
-      RestClientBuilder builder =
+      Rest5ClientBuilder builder =
           createClientBuilder(host, basicAuthenticationHeaderVal, port, protocolScheme, tls);
 
       restClient = builder.build();
@@ -157,8 +157,8 @@ public class ElasticClientHandler implements Closeable {
       ObjectMapper objectMapper = new ObjectMapper(factory);
       JacksonJsonpMapper mapper = new JacksonJsonpMapper(objectMapper);
 
-      RestClientTransport transport =
-          new RestClientTransport(restClient, mapper);
+      Rest5ClientTransport transport =
+          new Rest5ClientTransport(restClient, mapper);
 
       return new ElasticsearchClient(transport);
     } catch (AppException e) {
@@ -169,7 +169,7 @@ public class ElasticClientHandler implements Closeable {
       log.error("Exception while creating ElasticsearchClient. Cleaning up resources.", e);
       closeRestClient(restClient);
       throw new AppException(
-          HttpStatus.SC_INTERNAL_SERVER_ERROR,
+          HttpStatus.INTERNAL_SERVER_ERROR.value(),
           "search client error",
           "error creating search client",
           String.format(
@@ -179,20 +179,25 @@ public class ElasticClientHandler implements Closeable {
     }
   }
 
-  protected RestClientBuilder createClientBuilder(
+  protected Rest5ClientBuilder createClientBuilder(
       String host,
       String basicAuthenticationHeaderVal,
       int port,
       String protocolScheme,
       String tls) {
 
-    RestClientBuilder builder = RestClient.builder(new HttpHost(host, port, protocolScheme));
+    Rest5ClientBuilder builder = Rest5Client.builder(new HttpHost(protocolScheme, host, port));
     builder.setRequestConfigCallback(
         requestConfigBuilder ->
             requestConfigBuilder
-                .setConnectTimeout(REST_CLIENT_CONNECT_TIMEOUT)
-                .setSocketTimeout(REST_CLIENT_SOCKET_TIMEOUT));
-    
+                .setConnectTimeout(REST_CLIENT_CONNECT_TIMEOUT, TimeUnit.MILLISECONDS)
+                .setResponseTimeout(REST_CLIENT_SOCKET_TIMEOUT, TimeUnit.MILLISECONDS));
+    builder.setConnectionConfigCallback(
+        connectionConfig ->
+            connectionConfig
+                .setConnectTimeout(REST_CLIENT_CONNECT_TIMEOUT, TimeUnit.MILLISECONDS)
+                .setTimeToLive(REST_CLIENT_CONNECTION_KEEPALIVE_SECONDS, TimeUnit.SECONDS));
+
     Header[] defaultHeaders =
         new Header[] {
           new BasicHeader("client.transport.nodes_sampler_interval", "30s"),
@@ -209,21 +214,13 @@ public class ElasticClientHandler implements Closeable {
                 + "'security.https.certificate.trust' = %s",
             protocolScheme, isSecurityHttpsCertificateTrust));
     if ("https".equals(protocolScheme) && Boolean.TRUE.equals(isSecurityHttpsCertificateTrust)) {
-      log.debug("Elastic client connection uses TrustSelfSignedStrategy()");
+      log.debug("Elastic client connection uses a self-signed trust strategy");
       SSLContext sslContext = createSSLContext();
-      builder.setHttpClientConfigCallback(
-          httpClientBuilder ->
-              httpClientBuilder
-                  .setSSLContext(sslContext)
-                  .setSSLHostnameVerifier(NoopHostnameVerifier.INSTANCE)
-                  .setConnectionTimeToLive(REST_CLIENT_CONNECTION_KEEPALIVE_SECONDS, TimeUnit.SECONDS));
-    } else {
-        builder.setHttpClientConfigCallback(
-                httpClientBuilder ->
-                        httpClientBuilder.setConnectionTimeToLive(
-                                REST_CLIENT_CONNECTION_KEEPALIVE_SECONDS, TimeUnit.SECONDS
-                        )
-        );
+      builder.setSSLContext(sslContext);
+      builder.setConnectionManagerCallback(
+          connectionManager ->
+              connectionManager.setTlsStrategy(
+                  new DefaultClientTlsStrategy(sslContext, NoopHostnameVerifier.INSTANCE)));
     }
 
     builder.setDefaultHeaders(defaultHeaders);
@@ -231,17 +228,17 @@ public class ElasticClientHandler implements Closeable {
   }
 
   private SSLContext createSSLContext() {
-    SSLContextBuilder sslContextBuilder = new SSLContextBuilder();
     try {
-      sslContextBuilder.loadTrustMaterial(null, new TrustSelfSignedStrategy());
-      return sslContextBuilder.build();
+      return SSLContextBuilder.create()
+          .loadTrustMaterial((chain, authType) -> chain.length == 1)
+          .build();
     } catch (NoSuchAlgorithmException | KeyStoreException | KeyManagementException e) {
       log.error(e.getMessage());
     }
     return null;
   }
 
-  private void closeRestClient(RestClient restClient) {
+  private void closeRestClient(Rest5Client restClient) {
       if (restClient != null) {
           try {
               restClient.close();

@@ -52,7 +52,7 @@ public class FieldMappingTypeService implements IFieldMappingTypeService {
     Map<String, String> fieldTypeMap = new HashMap<>();
     GetFieldMappingResponse response = this.getFieldMappings(restClient, fieldName, indexPattern);
 
-    for (Map.Entry<String, TypeFieldMappings> typeFieldMapping : response.result().entrySet()) {
+    for (Map.Entry<String, TypeFieldMappings> typeFieldMapping : response.fieldMappings().entrySet()) {
       if (typeFieldMapping.getValue().mappings().isEmpty()) {
         continue;
       }

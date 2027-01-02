@@ -176,7 +176,7 @@ public class IndexAliasServiceImplTest {
         when(elasticClientHandler.getOrCreateRestClient()).thenReturn(restHighLevelClient);
         when(restHighLevelClient.indices()).thenReturn(indicesClient);
         when(indicesClient.getAlias(any(GetAliasRequest.class))).thenReturn(getAliasesResponse);
-        when(getAliasesResponse.result()).thenReturn(aliases);
+        when(getAliasesResponse.aliases()).thenReturn(aliases);
     }
 
     private void setup_when_alias_not_exist_and_try_create_alias(boolean create_ok) throws IOException {
@@ -204,7 +204,7 @@ public class IndexAliasServiceImplTest {
                     else
                         return getAliasesResponseWithAliasConstraint;
                 });
-        when(getAliasesResponse.result()).thenReturn(aliases);
+        when(getAliasesResponse.aliases()).thenReturn(aliases);
         when(indicesClient.updateAliases(any(UpdateAliasesRequest.class)))
             .thenReturn(UpdateAliasesResponse.of(uar -> uar.acknowledged(create_ok)));
     }
@@ -235,7 +235,7 @@ public class IndexAliasServiceImplTest {
                     else
                         return getAliasesResponseWithAliasConstraint;
                 });
-        when(getAliasesResponse.result()).thenReturn(aliases);
+        when(getAliasesResponse.aliases()).thenReturn(aliases);
         when(indicesClient.updateAliases(any(UpdateAliasesRequest.class)))
                 .thenReturn(UpdateAliasesResponse.of(uar -> uar.acknowledged(create_ok)));
     }

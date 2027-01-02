@@ -23,7 +23,7 @@ import co.elastic.clients.elasticsearch.indices.*;
 import co.elastic.clients.elasticsearch.indices.get_alias.IndexAliases;
 import co.elastic.clients.elasticsearch.indices.update_aliases.Action;
 import co.elastic.clients.elasticsearch.indices.update_aliases.AddAction;
-import com.google.api.client.util.Strings;
+import org.apache.commons.lang3.StringUtils;
 import jakarta.inject.Inject;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -82,7 +82,7 @@ public class IndexAliasServiceImpl implements IndexAliasService {
               log.error(String.format("Fail to create index alias for kind '%s'", kind), e);
             }
           }
-          if (!Strings.isNullOrEmpty(alias)) {
+          if (!StringUtils.isEmpty(alias)) {
             aliases.put(kind, alias);
             indexAliasCache.put(kind, alias);
           }
@@ -98,12 +98,12 @@ public class IndexAliasServiceImpl implements IndexAliasService {
   private Set<String> getAllExistingAliases(ElasticsearchClient restClient) throws IOException {
     GetAliasRequest request = new GetAliasRequest.Builder().build();
     GetAliasResponse response = restClient.indices().getAlias(request);
-    if (response.result().isEmpty()) {
+    if (response.aliases().isEmpty()) {
       return new HashSet<>();
     }
 
     Set<String> allAliases = new HashSet<>();
-    for (Map.Entry<String, IndexAliases> entry : response.result().entrySet()) {
+    for (Map.Entry<String, IndexAliases> entry : response.aliases().entrySet()) {
       List<String> aliaseNames = entry.getValue().aliases().keySet().stream().toList();
       allAliases.addAll(aliaseNames);
     }
@@ -117,7 +117,7 @@ public class IndexAliasServiceImpl implements IndexAliasService {
       // To create an alias for an index, the index name must the concrete index name, not alias
       index = resolveConcreteIndexName(restClient, index);
     }
-    if (!Strings.isNullOrEmpty(index)) {
+    if (!StringUtils.isEmpty(index)) {
       AddAction.Builder addAction = new AddAction.Builder();
       addAction.index(index);
       addAction.alias(alias);
@@ -136,14 +136,14 @@ public class IndexAliasServiceImpl implements IndexAliasService {
   }
 
   private boolean isCompleteVersionKind(String kind) {
-    return !Strings.isNullOrEmpty(kind) && kind.matches(KIND_COMPLETE_VERSION_PATTERN);
+    return !StringUtils.isEmpty(kind) && kind.matches(KIND_COMPLETE_VERSION_PATTERN);
   }
 
   private String resolveConcreteIndexName(ElasticsearchClient restClient, String index)
       throws IOException {
     GetAliasRequest request = GetAliasRequest.of(gar -> gar.name(index));
     GetAliasResponse response = restClient.indices().getAlias(request);
-    if (response.result().isEmpty()) {
+    if (response.aliases().isEmpty()) {
       /* index resolved from kind is actual concrete index
        * Example:
        * {
@@ -165,7 +165,7 @@ public class IndexAliasServiceImpl implements IndexAliasService {
        *    }
        * }
        */
-      for (Map.Entry<String, IndexAliases> entry : response.result().entrySet()) {
+      for (Map.Entry<String, IndexAliases> entry : response.aliases().entrySet()) {
         String actualIndex = entry.getKey();
         List<String> aliasesNames = entry.getValue().aliases().keySet().stream().toList();
         if (aliasesNames.contains(index)) {

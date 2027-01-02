@@ -35,7 +35,8 @@ import co.elastic.clients.elasticsearch.core.search.Hit;
 import co.elastic.clients.elasticsearch.core.search.HitsMetadata;
 
 import com.fasterxml.jackson.core.exc.StreamConstraintsException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.google.common.collect.Lists;
 import java.io.IOException;
 import java.io.StringReader;
@@ -54,7 +55,6 @@ import java.util.UUID;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.apache.http.ContentTooLongException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -102,7 +102,6 @@ import org.springframework.test.util.ReflectionTestUtils;
 @ExtendWith(MockitoExtension.class)
 public class CoreQueryServiceImplTest {
 
-    private static final String COLLABORATIONS_FEATURE_NAME = "collaborations-enabled";
     private static final String COLLABORATION_ID = "c3cc62d5-0ff6-4931-b4e8-51e5e72667fc";
     private static final String COLLABORATION_APPLICATION = "pws";
     private final String DATA_GROUPS = "X-Data-Groups";
@@ -113,7 +112,7 @@ public class CoreQueryServiceImplTest {
     private static final String indexName = "index";
     private static final String name = "name";
     private static final String text = "text";
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = new JsonMapper();
 
     private final Point dummyPoint = getPoint(0.0, 0.0);
     private final List<Point> polygonPoints = getPolygonPoints(getPoint(0.0, 0.0), getPoint(0.0, 1.0), getPoint(1.0, 1.0), getPoint(1.0, 0.0));
@@ -274,10 +273,11 @@ public class CoreQueryServiceImplTest {
                      },
                      "from": 0,
                      "highlight": {
-                         "fields": {}
+                         "fields": []
                      },
                      "query": {
                          "bool": {
+                            "boost":1.0,
                              "filter": [{
                                      "geo_shape": {
                                          "field": {
@@ -292,7 +292,13 @@ public class CoreQueryServiceImplTest {
                                          "x-acl": ["data.welldb.viewers@common.evd.cloud.slb-ds.com", "data.npd.viewers@common.evd.cloud.slb-ds.com"]
                                      ,"boost": 1.0}
                                  }
-                             ]
+                             ],
+                              "must_not": [{
+                                  "exists": {
+                                      "boost": 1.0,
+                                      "field": "collaborationId"
+                                  }
+                              }]
                          }
                      },
                      "size": 10,
@@ -332,10 +338,11 @@ public class CoreQueryServiceImplTest {
                       },
                       "from": 0,
                       "highlight": {
-                          "fields": {}
+                          "fields": []
                       },
                       "query": {
                           "bool": {
+                          "boost":1.0,
                               "filter": [{
                                       "geo_shape": {
                                           "field": {
@@ -350,7 +357,13 @@ public class CoreQueryServiceImplTest {
                                           "x-acl": ["data.welldb.viewers@common.evd.cloud.slb-ds.com", "data.npd.viewers@common.evd.cloud.slb-ds.com"]
                                       ,"boost": 1.0}
                                   }
-                              ]
+                              ],
+                              "must_not": [{
+                                  "exists": {
+                                      "boost": 1.0,
+                                      "field": "collaborationId"
+                                  }
+                              }]
                           }
                       },
                       "size": 10,
@@ -390,10 +403,11 @@ public class CoreQueryServiceImplTest {
                    },
                    "from": 0,
                    "highlight": {
-                       "fields": {}
+                       "fields": []
                    },
                    "query": {
                        "bool": {
+                       "boost":1.0,
                            "filter": [{
                                    "geo_shape": {
                                        "field": {
@@ -409,7 +423,13 @@ public class CoreQueryServiceImplTest {
                                        "boost" : 1.0
                                    }
                                }
-                           ]
+                           ],
+                              "must_not": [{
+                                  "exists": {
+                                      "boost": 1.0,
+                                      "field": "collaborationId"
+                                  }
+                              }]
                        }
                    },
                    "size": 10,
@@ -449,10 +469,11 @@ public class CoreQueryServiceImplTest {
                     },
                     "from": 0,
                     "highlight": {
-                        "fields": {}
+                        "fields": []
                     },
                     "query": {
                         "bool": {
+                        "boost":1.0,
                             "filter": [{
                                     "geo_shape": {
                                         "field": {
@@ -468,7 +489,13 @@ public class CoreQueryServiceImplTest {
                                         "boost": 1.0
                                     }
                                 }
-                            ]
+                            ],
+                              "must_not": [{
+                                  "exists": {
+                                      "boost": 1.0,
+                                      "field": "collaborationId"
+                                  }
+                              }]
                         }
                     },
                     "size": 10,
@@ -508,10 +535,11 @@ public class CoreQueryServiceImplTest {
                     },
                     "from": 0,
                     "highlight": {
-                        "fields": {}
+                        "fields": []
                     },
                     "query": {
                         "bool": {
+                        "boost":1.0,
                             "filter": [{
                                     "geo_shape": {
                                         "field": {
@@ -526,7 +554,13 @@ public class CoreQueryServiceImplTest {
                                         "x-acl": ["data.welldb.viewers@common.evd.cloud.slb-ds.com", "data.npd.viewers@common.evd.cloud.slb-ds.com"]
                                     ,"boost": 1.0}
                                 }
-                            ]
+                            ],
+                              "must_not": [{
+                                  "exists": {
+                                      "boost": 1.0,
+                                      "field": "collaborationId"
+                                  }
+                              }]
                         }
                     },
                     "size": 10,
@@ -870,12 +904,11 @@ public class CoreQueryServiceImplTest {
     }
 
     @Test
-    public void should_work_with_x_collaboration_when_feature_flag_enabled() throws IOException {
+    public void should_work_with_x_collaboration() throws IOException {
         String xCollaboration = String.format("id=%s,application=%s", COLLABORATION_ID, COLLABORATION_APPLICATION);
         CollaborationContext collaborationContext = new CollaborationContext(
             UUID.fromString(COLLABORATION_ID), COLLABORATION_APPLICATION, Map.of());
         Optional<CollaborationContext> optionalCollaborationContext = Optional.of(collaborationContext);
-        when(autocompleteFeatureFlag.isFeatureEnabled(COLLABORATIONS_FEATURE_NAME)).thenReturn(true);
         when(dpsHeaders.getCollaboration()).thenReturn(xCollaboration);
         when(collaborationContextFactory.create(xCollaboration)).thenReturn(optionalCollaborationContext);
         String expected = getStringFromFile("src/test/resources/testqueries/expected/simple-query-with-x-collaboration.json");
@@ -890,8 +923,7 @@ public class CoreQueryServiceImplTest {
     }
 
     @Test
-    public void should_work_without_x_collaboration_when_feature_flag_enabled() throws IOException {
-        when(autocompleteFeatureFlag.isFeatureEnabled(COLLABORATIONS_FEATURE_NAME)).thenReturn(true);
+    public void should_work_without_x_collaboration() throws IOException {
         String expected = getStringFromFile("src/test/resources/testqueries/expected/simple-query-without-x-collaboration.json");
         BoolQuery expectedQuery = BoolQuery.of(s -> s.withJson(new StringReader(expected)));
 
@@ -983,7 +1015,7 @@ public class CoreQueryServiceImplTest {
                     },
                     "from": 0,
                     "highlight": {
-                        "fields": {}
+                        "fields": []
                     },
                     "query": {
                         "bool": {

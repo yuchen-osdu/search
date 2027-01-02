@@ -24,10 +24,11 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
-import co.elastic.clients.transport.rest_client.RestClientTransport;
-import org.apache.http.HttpHost;
-import org.elasticsearch.client.RestClient;
-import org.elasticsearch.client.RestClientBuilder;
+import co.elastic.clients.transport.rest5_client.Rest5ClientTransport;
+import co.elastic.clients.transport.rest5_client.low_level.Rest5Client;
+import co.elastic.clients.transport.rest5_client.low_level.Rest5ClientBuilder;
+import java.io.IOException;
+import org.apache.hc.core5.http.HttpHost;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,14 +55,14 @@ public class ElasticClientHandlerTest {
   private static final String DATA_PARTITION_ID_2 = "dp2";
   private static final String SCHEME = "https";
   private static final String HOSTNAME = "H";
-  private static MockedStatic<RestClient> mockedRestClients;
+  private static MockedStatic<Rest5Client> mockedRestClients;
 
   @Mock
   private IElasticSettingService elasticSettingService;
   @Mock
-  private RestClientBuilder builder;
+  private Rest5ClientBuilder builder;
   @Mock
-  private RestClient restClient;
+  private Rest5Client restClient;
   @Mock
   private JaxRsDpsLog log;
   @Mock
@@ -77,7 +78,7 @@ public class ElasticClientHandlerTest {
   @BeforeEach
   public void setup() {
 
-    mockedRestClients = mockStatic(RestClient.class);
+    mockedRestClients = mockStatic(Rest5Client.class);
 
     elasticClientHandler.setSecurityHttpsCertificateTrust(SECURITY_HTTPS_CERTIFICATE_TRUST);
 
@@ -98,12 +99,12 @@ public class ElasticClientHandlerTest {
   public void createRestClient_when_deployment_env_is_saas() {
     ClusterSettings clusterSettings = new ClusterSettings(HOSTNAME, 1, "U:P");
     when(elasticSettingService.getElasticClusterInformationForPartition(anyString())).thenReturn(clusterSettings);
-    when(RestClient.builder(new HttpHost(HOSTNAME, 1, SCHEME))).thenAnswer(invocation -> builder);
+    when(Rest5Client.builder(new HttpHost(SCHEME, HOSTNAME, 1))).thenAnswer(invocation -> builder);
     when(builder.build()).thenReturn(restClient);
     when(tenantInfo.getDataPartitionId()).thenReturn(DATA_PARTITION_ID_1);
 
     ElasticsearchClient returned = this.elasticClientHandler.getOrCreateRestClient();
-    RestClientTransport clientTransport = (RestClientTransport) returned._transport();
+    Rest5ClientTransport clientTransport = (Rest5ClientTransport) returned._transport();
     assertEquals(restClient, clientTransport.restClient());
   }
 
@@ -111,7 +112,7 @@ public class ElasticClientHandlerTest {
   public void failed_createRestClientForSaaS_when_getcluster_info_throws_exception() {
     when(elasticSettingService.getElasticClusterInformationForPartition(anyString()))
       .thenThrow(new AppException(1, "", ""));
-    when(RestClient.builder(new HttpHost(HOSTNAME, 1, SCHEME))).thenAnswer(invocation -> builder);
+    when(Rest5Client.builder(new HttpHost(SCHEME, HOSTNAME, 1))).thenAnswer(invocation -> builder);
     when(tenantInfo.getDataPartitionId()).thenReturn(DATA_PARTITION_ID_1);
     assertThrows(AppException.class, () -> {
       this.elasticClientHandler.getOrCreateRestClient();
@@ -123,7 +124,7 @@ public class ElasticClientHandlerTest {
     ClusterSettings clusterSettings = new ClusterSettings(HOSTNAME, 1, "U:P");
 
     when(elasticSettingService.getElasticClusterInformationForPartition(DATA_PARTITION_ID_1)).thenReturn(clusterSettings);
-    when(RestClient.builder(new HttpHost(HOSTNAME, 1, SCHEME))).thenAnswer(invocation -> builder);
+    when(Rest5Client.builder(new HttpHost(SCHEME, HOSTNAME, 1))).thenAnswer(invocation -> builder);
     when(builder.build()).thenReturn(restClient);
 
     elasticClientHandler.getOrCreateRestClient(DATA_PARTITION_ID_1);
@@ -131,5 +132,33 @@ public class ElasticClientHandlerTest {
     verify(elasticSettingService).getElasticClusterInformationForPartition(DATA_PARTITION_ID_1);
     verify(elasticSettingService, never()).getElasticClusterInformationForPartition(DATA_PARTITION_ID_2);
     verify(elasticSettingService, never()).getElasticClusterInformation();
+  }
+
+  @Test
+  public void createClientBuilder_when_self_signed_trust_enabled_builds_real_rest5_client() throws IOException {
+    mockedRestClients.when(() -> Rest5Client.builder(any(HttpHost.class))).thenCallRealMethod();
+    elasticClientHandler.setSecurityHttpsCertificateTrust(true);
+    ClusterSettings clusterSettings = new ClusterSettings(HOSTNAME, 9200, "U:P");
+    when(elasticSettingService.getElasticClusterInformationForPartition(DATA_PARTITION_ID_1))
+        .thenReturn(clusterSettings);
+
+    ElasticsearchClient client = elasticClientHandler.getOrCreateRestClient(DATA_PARTITION_ID_1);
+    try (Rest5Client built = ((Rest5ClientTransport) client._transport()).restClient()) {
+      org.junit.jupiter.api.Assertions.assertNotNull(built);
+    }
+  }
+
+  @Test
+  public void createRestClient_when_builder_throws_unexpected_exception_wraps_in_500_AppException() {
+    ClusterSettings clusterSettings = new ClusterSettings(HOSTNAME, 1, "U:P");
+    when(elasticSettingService.getElasticClusterInformationForPartition(DATA_PARTITION_ID_1))
+        .thenReturn(clusterSettings);
+    when(Rest5Client.builder(new HttpHost(SCHEME, HOSTNAME, 1))).thenReturn(builder);
+    when(builder.build()).thenThrow(new RuntimeException("boom"));
+
+    AppException ex = assertThrows(
+        AppException.class,
+        () -> elasticClientHandler.getOrCreateRestClient(DATA_PARTITION_ID_1));
+    assertEquals(500, ex.getError().getCode());
   }
 }
